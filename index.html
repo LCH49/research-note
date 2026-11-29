@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#121614">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="리서치 노트">
+<meta name="robots" content="noindex, nofollow">
+<title>나만의 리서치 노트</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+
+<!-- 잠금 화면 -->
+<section id="lock" class="lock" hidden>
+  <div class="lock-inner">
+    <img class="lock-icon" src="icon.svg" alt="" width="84" height="84">
+    <span class="pill">비공개 리서치 뷰어</span>
+    <h1>나만의 리서치 노트</h1>
+    <p class="muted">승인받은 기기만 열 수 있어요. 기기 코드를 복사해 PC로 보내고, 받은 승인 코드를 붙여 넣어 주세요.</p>
+
+    <div class="box">
+      <div class="label">이 기기의 코드</div>
+      <div id="deviceCode" class="device-code">-----</div>
+      <button id="copyDevice" class="btn ghost" type="button">기기 코드 복사</button>
+      <label class="sr" for="deviceFull">PC로 보낼 기기 코드 전체</label>
+      <textarea id="deviceFull" class="code-input" rows="3" readonly hidden></textarea>
+      <p class="muted small">복사하면 d1.로 시작하는 긴 코드가 복사돼요. 이 코드는 남이 봐도 괜찮아서 카카오톡 '나와의 채팅' 등으로 PC에 보내도 돼요.</p>
+    </div>
+
+    <label class="sr" for="codeInput">승인 코드</label>
+    <textarea id="codeInput" class="code-input" rows="3" placeholder="g1.로 시작하는 승인 코드" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+    <button id="unlockBtn" class="btn primary" type="button">승인 코드 넣기</button>
+    <p id="lockMsg" class="lock-msg" role="status"></p>
+    <p class="muted small">이 앱의 내용은 암호화되어 있어요. 승인 코드는 이 기기 안의 비밀 키가 있어야 풀리기 때문에, 코드만 새어 나가도 다른 기기에서는 열리지 않아요.</p>
+  </div>
+</section>
+
+<!-- 본 화면 -->
+<section id="main" class="main" hidden>
+  <header class="topbar">
+    <div class="top-row">
+      <button id="prevBtn" class="nav-btn" type="button" aria-label="이전 리포트">‹ 이전</button>
+      <label class="sr" for="reportSelect">리포트 고르기</label>
+      <select id="reportSelect" class="report-select"></select>
+      <button id="nextBtn" class="nav-btn" type="button" aria-label="다음 리포트">다음 ›</button>
+    </div>
+  </header>
+
+  <div id="loading" class="loading" hidden>불러오는 중…</div>
+  <div id="loadError" class="load-error" hidden></div>
+
+  <article id="report" class="report">
+    <div class="report-head">
+      <div id="rTopic" class="eyebrow"></div>
+      <h2 id="rTitle"></h2>
+      <p id="rSub" class="muted small"></p>
+      <p id="rNotice" class="notice" hidden></p>
+    </div>
+    <div id="tab-brief" class="tab-panel"></div>
+    <div id="tab-data" class="tab-panel" hidden></div>
+    <div id="tab-check" class="tab-panel" hidden></div>
+  </article>
+
+  <nav class="tabbar" aria-label="탭">
+    <button class="tab active" data-tab="brief" type="button"><span class="ti">◉</span>핵심 브리핑</button>
+    <button class="tab" data-tab="data" type="button"><span class="ti">▦</span>표 &amp; 차트</button>
+    <button class="tab" data-tab="check" type="button"><span class="ti">✓</span>체크 &amp; 제안</button>
+  </nav>
+</section>
+
+<!-- 차트 확대 -->
+<div id="modal" class="modal" hidden>
+  <button id="modalClose" class="modal-close" type="button" aria-label="닫기">✕</button>
+  <div id="modalStage" class="modal-stage"><img id="modalImg" alt=""></div>
+  <p class="modal-hint">두 손가락으로 확대 · 두 번 눌러 원래대로</p>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
