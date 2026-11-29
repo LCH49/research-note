@@ -44,6 +44,7 @@
 
 <!-- 본 화면 -->
 <section id="main" class="main" hidden>
+  <div id="progress" class="progress-bar" aria-hidden="true"></div>
   <header class="topbar">
     <div class="top-row">
       <button id="prevBtn" class="nav-btn" type="button" aria-label="이전 리포트">‹ 이전</button>
@@ -51,6 +52,7 @@
       <select id="reportSelect" class="report-select"></select>
       <button id="nextBtn" class="nav-btn" type="button" aria-label="다음 리포트">다음 ›</button>
     </div>
+    <div id="tagBar" class="tag-bar" role="group" aria-label="키워드로 거르기"></div>
   </header>
 
   <div id="loading" class="loading" hidden>불러오는 중…</div>
@@ -61,7 +63,6 @@
       <div id="rTopic" class="eyebrow"></div>
       <h2 id="rTitle"></h2>
       <p id="rSub" class="muted small"></p>
-      <p id="rNotice" class="notice" hidden></p>
     </div>
     <div id="tab-brief" class="tab-panel"></div>
     <div id="tab-data" class="tab-panel" hidden></div>
@@ -74,6 +75,17 @@
     <button class="tab" data-tab="check" type="button"><span class="ti">✓</span>체크 &amp; 제안</button>
   </nav>
 </section>
+
+<!-- 용어 바텀 시트 -->
+<div id="sheetBack" class="sheet-back" hidden></div>
+<div id="sheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" hidden>
+  <div class="sheet-grip" aria-hidden="true"></div>
+  <div class="sheet-label">용어 풀이</div>
+  <h3 id="sheetTitle" class="sheet-title"></h3>
+  <p id="sheetMeaning" class="sheet-meaning"></p>
+  <p id="sheetAnalogy" class="sheet-analogy" hidden></p>
+  <button id="sheetClose" class="btn ghost" type="button">닫기</button>
+</div>
 
 <!-- 차트 확대 -->
 <div id="modal" class="modal" hidden>
