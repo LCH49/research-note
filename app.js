@@ -154,22 +154,32 @@
   }
 
   async function tryUnlock(code, silent) {
+    // 1) 승인 코드 확인 — 여기서 난 오류만 '코드' 문제로 알린다
+    let unlocked;
     try {
-      const { key, expires } = await unwrap(code);
-      if (todayStr() > expires) {
-        showLock(`승인 기간이 ${dotDate(expires)}에 끝났어요. 새 승인 코드를 받아 넣어 주세요.`);
-        return;
-      }
-      contentKey = key;
-      ls.set("rn.code", code.trim());
-      $("lock").hidden = true;
-      $("main").hidden = false;
-      await loadIndex();
+      unlocked = await unwrap(code);
     } catch (e) {
       if (silent) { showLock(""); return; }
       if (e.message === "device") showLock(`이 승인 코드는 다른 기기(${e.other})용이에요. 이 기기 코드로 다시 받아 주세요.`);
       else if (e.message === "form") showLock("g1.로 시작하는 승인 코드를 끝까지 붙여 넣어 주세요.");
       else showLock("승인 코드가 맞지 않아요. 코드를 다시 확인해 주세요.");
+      return;
+    }
+    if (todayStr() > unlocked.expires) {
+      showLock(`승인 기간이 ${dotDate(unlocked.expires)}에 끝났어요. 새 승인 코드를 받아 넣어 주세요.`);
+      return;
+    }
+    contentKey = unlocked.key;
+    ls.set("rn.code", code.trim());
+    $("lock").hidden = true;
+    $("main").hidden = false;
+    // 2) 목록·화면 그리기 — 여기서 난 오류는 승인과 무관하므로 화면 안에 안내만 한다
+    try {
+      await loadIndex();
+    } catch {
+      $("loading").hidden = true;
+      $("loadError").textContent = "화면을 그리다 문제가 생겼어요. 앱을 완전히 닫았다가 다시 열어 주세요. (승인은 그대로예요)";
+      $("loadError").hidden = false;
     }
   }
 
@@ -248,7 +258,12 @@
     $("loading").hidden = true;
     $("loadError").hidden = true;
     ls.set("rn.last", target.id);
-    render(currentReport);
+    try {
+      render(currentReport);
+    } catch {
+      $("loadError").textContent = "이 리포트를 그리다 문제가 생겼어요. 앱을 닫았다가 다시 열어 주세요. (승인은 그대로예요)";
+      $("loadError").hidden = false;
+    }
     window.scrollTo(0, 0);
     updateProgress();
   }

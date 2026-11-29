@@ -13,7 +13,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="app.css?v=3">
 </head>
 <body>
 
@@ -63,7 +63,7 @@
       <div id="rTopic" class="eyebrow"></div>
       <h2 id="rTitle"></h2>
       <p id="rSub" class="muted small"></p>
-    </div>
+      <p id="rNotice" hidden></p><!-- 예전 버전 app.js와 섞여도 멈추지 않게 남겨 둔 칸 -->    </div>
     <div id="tab-brief" class="tab-panel"></div>
     <div id="tab-data" class="tab-panel" hidden></div>
     <div id="tab-check" class="tab-panel" hidden></div>
@@ -94,6 +94,7 @@
   <p class="modal-hint">두 손가락으로 확대 · 두 번 눌러 원래대로</p>
 </div>
 
-<script src="app.js"></script>
+<!-- 버전 표시(?v=)는 index.html과 app.js·app.css가 서로 다른 버전으로 섞이지 않게 한다. 앱 파일을 고치면 숫자를 함께 올린다 -->
+<script src="app.js?v=3"></script>
 </body>
 </html>
