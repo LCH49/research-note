@@ -4,7 +4,7 @@
   --fg:#191F28; --sub:#4E5968; --muted:#8B95A1; --dim:#B0B8C1;
   --blue:#3182F6; --blue-dark:#1B64DA; --blue-soft:#E8F3FF;
   --ok:#03A066; --ok-s:#E5F7EF; --part:#E58A00; --part-s:#FFF4E0; --bad:#F04452; --bad-s:#FFEBEE; --un:#6B7684; --un-s:#F2F4F6;
-  --gem:#3182F6; --cdx:#00A38C; --cld:#FF7A00;
+  --gem:#3186FF; --cdx:#10A37F; --cld:#D97757;
   --font:"Pretendard",-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif;
   --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
   --ease:cubic-bezier(.2,.8,.2,1);
@@ -103,7 +103,17 @@ button:focus-visible,a:focus-visible,select:focus-visible,textarea:focus-visible
 /* 팀 */
 .member{display:flex;flex-direction:column;gap:10px}
 .member-h{display:flex;gap:12px;align-items:center}
-.avatar{width:46px;height:46px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:18px;flex:none}
+.avatar{width:46px;height:46px;border-radius:50%;display:inline-flex;flex:none;line-height:0}
+.avatar svg{width:100%;height:100%;display:block}
+.avatar.sm{width:34px;height:34px;font-size:17px}
+.avatar.xs{width:20px;height:20px;font-size:11px}
+.model-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.model-pill{font-family:var(--mono);font-size:13px;font-weight:700;background:var(--card2);border:1px solid var(--line);border-radius:8px;padding:3px 8px}
+.team-strip{display:flex;justify-content:space-between;gap:6px;background:var(--card);border-radius:var(--r);padding:12px 14px}
+.ts-m{display:flex;align-items:center;gap:7px;min-width:0;flex:1}
+.ts-t{display:flex;flex-direction:column;min-width:0;line-height:1.25}
+.ts-t b{font-size:13.5px}
+.ts-t span{font-size:11px;color:var(--muted);line-height:1.25}
 .member-h .nm{font-weight:800;font-size:17px}
 .member-h .rl{color:var(--muted);font-size:13.5px}
 .member-h .cnt{margin-left:auto;text-align:right}
