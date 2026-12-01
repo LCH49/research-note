@@ -271,3 +271,16 @@ th:first-child{background:var(--card2)}
 .modal-stage img{max-width:100%;max-height:100%;transform-origin:center center;will-change:transform;user-select:none;-webkit-user-drag:none}
 .modal-hint{text-align:center;color:#aaa;font-size:12px;margin:0;padding:8px 0 calc(env(safe-area-inset-bottom) + 10px)}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+/* 오늘 브리핑 표시 (평일 10시 자동 실행) */
+.auto-st{display:flex;align-items:center;gap:12px;border-radius:16px;padding:13px 14px;margin:0 0 12px;background:var(--card);border:1px solid var(--line);color:var(--fg);text-decoration:none}
+.auto-st .i{font-size:20px;line-height:1;flex:none}
+.auto-st .x{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
+.auto-st .x b{font-size:14px;font-weight:700}
+.auto-st .x span{font-size:12.5px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.auto-st .ch{color:var(--dim);font-size:20px;flex:none}
+.auto-st.ok{background:var(--ok-s);border-color:transparent}
+.auto-st.ok .x b{color:var(--ok)}
+.auto-st.fail{background:var(--bad-s);border-color:transparent}
+.auto-st.fail .x b{color:var(--bad)}
+.auto-st.wait{background:var(--part-s);border-color:transparent}
+.auto-st.wait .x b{color:var(--part)}

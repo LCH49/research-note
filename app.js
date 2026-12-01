@@ -34,6 +34,7 @@
   let device = null;     // { priv, pub, fp, code }
   let contentKey = null;
   let index = [];        // 전체 목록 (최신 먼저)
+  let autoSt = null;     // 평일 자동 브리핑 실행 상태 {date, state, step, msg, time}
   const cache = new Map(); // id → 풀어 둔 리포트
   let currentReport = null;
 
@@ -183,6 +184,7 @@
       const idx = await fetchSealed("data/index.enc.json");
       index = (idx.reports || []).map((r) => ({ category: "briefing", kind: "briefing", ...r }))
         .sort((a, b) => (b.date + b.id).localeCompare(a.date + a.id));
+      autoSt = idx.auto && typeof idx.auto === "object" ? idx.auto : null;
     } catch (e) {
       if (e.message === "key") { ls.del("rn.code"); contentKey = null; showLock("열쇠가 바뀌었어요. 새 승인 코드를 받아 넣어 주세요."); }
       else showError(e.message === "format" ? "목록 파일을 읽지 못했어요. 잠시 뒤 다시 열어 주세요." : "목록을 불러오지 못했어요. 인터넷 연결을 확인해 주세요. (한 번 연 결과물은 오프라인에서도 열려요)");
@@ -234,12 +236,35 @@
   };
   const listHtml = (items) => items.length ? `<div class="list-card">${items.map(rowHtml).join("")}</div>` : `<p class="empty card">아직 결과물이 없어요.</p>`;
 
+  // ---------- 오늘 브리핑 표시 (평일 10시 자동 실행) ----------
+  function todayBriefingHtml() {
+    const d = new Date();
+    const pad = (n) => String(n).padStart(2, "0");
+    const today = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    const wd = d.getDay();
+    const doc = index.find((r) => r.date === today && /뉴스브리핑$/.test(r.id));
+    const st = autoSt && autoSt.date === today ? autoSt : null;
+    if (doc) {
+      if (st && st.state === "fail") { // 오늘 것은 있지만 다시 만들기가 실패한 경우: 실패를 먼저 알리고 있는 브리핑으로 연결
+        return `<a class="auto-st fail" href="#/r/${encodeURIComponent(doc.id)}"><span class="i">⚠️</span><span class="x"><b>다시 만들기 실패 · ${esc(st.step)} 단계</b><span>먼저 올라온 브리핑은 열 수 있어요: ${esc(doc.title)}</span></span><span class="ch">›</span></a>`;
+      }
+      const t = st && st.state === "ok" && /^\d{2}:\d{2}$/.test(st.time) ? ` · ${esc(st.time)}에 올라옴` : "";
+      return `<a class="auto-st ok" href="#/r/${encodeURIComponent(doc.id)}"><span class="i">✅</span><span class="x"><b>오늘 브리핑 도착${t}</b><span>${esc(doc.title)}</span></span><span class="ch">›</span></a>`;
+    }
+    if (st && st.state === "fail") {
+      return `<div class="auto-st fail"><span class="i">⚠️</span><span class="x"><b>오늘 브리핑 실패 · ${esc(st.step)} 단계${/^\d{2}:\d{2}$/.test(st.time) ? " · " + esc(st.time) : ""}</b><span>${esc(String(st.msg || "").slice(0, 80))}</span></span></div>`;
+    }
+    if (wd === 0 || wd === 6) return `<div class="auto-st rest"><span class="i">☕</span><span class="x"><b>주말엔 자동 브리핑이 쉬어요</b><span>월요일 10시쯤 다시 올라와요</span></span></div>`;
+    return `<div class="auto-st wait"><span class="i">⏳</span><span class="x"><b>오늘 브리핑 아직 안 왔어요</b><span>보통 평일 10시 10~20분쯤 올라와요. PC가 켜져 있어야 해요</span></span></div>`;
+  }
+
   // ---------- 홈 ----------
   function viewHome() {
     setBar("리서치 노트", false, false);
     const latest = index[0];
     const count = (k) => index.filter((r) => r.category === k).length;
     let h = `<div class="big-title">우리 팀 결과물</div>`;
+    h += todayBriefingHtml();
     if (latest) {
       const c = catOf(latest);
       h += `<a class="hero-card" href="#/r/${encodeURIComponent(latest.id)}"><div class="k">${c.icon} 최신 · ${esc(c.name)}</div><div class="t">${esc(latest.title)}</div>
