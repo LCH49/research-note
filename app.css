@@ -284,3 +284,13 @@ th:first-child{background:var(--card2)}
 .auto-st.fail .x b{color:var(--bad)}
 .auto-st.wait{background:var(--part-s);border-color:transparent}
 .auto-st.wait .x b{color:var(--part)}
+/* 다 봤어요 → 보관함 */
+.done-box{margin:22px 0 8px;display:flex;flex-direction:column;align-items:stretch;gap:8px;text-align:center}
+.done-btn{appearance:none;border:0;border-radius:14px;padding:14px 16px;font:inherit;font-size:15px;font-weight:700;background:var(--blue);color:#fff;cursor:pointer}
+.done-btn.undo{background:var(--card);color:var(--blue);border:1px solid var(--line)}
+.done-btn:active{transform:scale(.98)}
+.archive-link{display:flex;align-items:center;gap:6px;margin:12px 0 4px;padding:13px 16px;border-radius:14px;background:var(--card);border:1px solid var(--line);color:var(--sub);text-decoration:none;font-size:14px}
+.archive-link b{color:var(--fg)}
+.archive-link .ch{margin-left:auto;color:var(--dim)}
+.toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translate(-50%,20px);background:#191F28;color:#fff;padding:10px 16px;border-radius:12px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;z-index:60;max-width:calc(100% - 32px)}
+.toast.on{opacity:1;transform:translate(-50%,0)}

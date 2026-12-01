@@ -37,13 +37,44 @@
   let autoSt = null;     // 평일 자동 브리핑 실행 상태 {date, state, step, msg, time}
   const cache = new Map(); // id → 풀어 둔 리포트
   let currentReport = null;
+  let currentMeta = null; // 지금 연 결과물의 목록 정보(다 봤어요 버튼용)
 
   // ---------- 저장소 (실패해도 앱은 동작) ----------
   const ls = {
     get(k) { try { return localStorage.getItem(k); } catch { return null; } },
-    set(k, v) { try { localStorage.setItem(k, v); } catch { /* 저장 불가 */ } },
+    set(k, v) { try { localStorage.setItem(k, v); return true; } catch { return false; /* 저장 불가 */ } },
     del(k) { try { localStorage.removeItem(k); } catch { /* 저장 불가 */ } },
   };
+
+  // ---------- 다 봤어요 → 보관함 (이 기기에만 저장) ----------
+  // 값은 그 결과물의 제목. 같은 id로 새 판이 올라와 제목이 바뀌면 다시 목록에 보인다.
+  const DONE_KEY = "rn.done";
+  function loadDone() {
+    const out = Object.create(null); // __proto__ 같은 id도 안전하게
+    try {
+      const o = JSON.parse(ls.get(DONE_KEY) || "{}");
+      if (o && typeof o === "object" && !Array.isArray(o)) {
+        for (const k of Object.keys(o)) if (typeof o[k] === "string") out[k] = o[k];
+      }
+    } catch { /* 깨진 값은 비운 것으로 */ }
+    return out;
+  }
+  let doneMap = loadDone();
+  const isDone = (r) => !!r && typeof doneMap[r.id] === "string" && doneMap[r.id] === String(r.title || "");
+  function setDone(r, on) { // 저장에 성공했을 때만 상태를 바꾼다
+    const next = Object.assign(Object.create(null), loadDone());
+    if (on) next[r.id] = String(r.title || ""); else delete next[r.id];
+    if (!ls.set(DONE_KEY, JSON.stringify(next))) return false;
+    doneMap = next;
+    return true;
+  }
+  let toastTimer = 0;
+  function toast(msg) {
+    let t = document.getElementById("toast");
+    if (!t) { t = document.createElement("div"); t.id = "toast"; t.className = "toast"; t.setAttribute("role", "status"); document.body.appendChild(t); }
+    t.textContent = msg; t.classList.add("on");
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("on"), 2200);
+  }
 
   // ---------- 도우미 ----------
   const b64ToBytes = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
@@ -216,6 +247,7 @@
       else if (h.startsWith("c/")) { setTab(""); viewCategory(h.slice(2)); }
       else if (h === "all") { setTab("all"); viewAll(); }
       else if (h === "team") { setTab("team"); viewTeam(); }
+      else if (h === "archive") { setTab(""); viewArchive(); }
       else { setTab("home"); viewHome(); }
     } catch {
       if (my === routeSeq) showError("화면을 그리다 문제가 생겼어요. 앱을 닫았다가 다시 열어 주세요. (승인은 그대로예요)");
@@ -244,6 +276,9 @@
     const wd = d.getDay();
     const doc = index.find((r) => r.date === today && /뉴스브리핑$/.test(r.id));
     const st = autoSt && autoSt.date === today ? autoSt : null;
+    if (doc && isDone(doc)) { // 이미 다 본 오늘 브리핑: 상태만 알리고 보관함으로
+      return `<a class="auto-st ok" href="#/archive"><span class="i">✅</span><span class="x"><b>오늘 브리핑 도착 · 다 봤어요</b><span>보관함에 있어요</span></span><span class="ch">›</span></a>`;
+    }
     if (doc) {
       if (st && st.state === "fail") { // 오늘 것은 있지만 다시 만들기가 실패한 경우: 실패를 먼저 알리고 있는 브리핑으로 연결
         return `<a class="auto-st fail" href="#/r/${encodeURIComponent(doc.id)}"><span class="i">⚠️</span><span class="x"><b>다시 만들기 실패 · ${esc(st.step)} 단계</b><span>먼저 올라온 브리핑은 열 수 있어요: ${esc(doc.title)}</span></span><span class="ch">›</span></a>`;
@@ -261,8 +296,10 @@
   // ---------- 홈 ----------
   function viewHome() {
     setBar("리서치 노트", false, false);
-    const latest = index[0];
-    const count = (k) => index.filter((r) => r.category === k).length;
+    const open = index.filter((r) => !isDone(r));
+    const nDone = index.length - open.length;
+    const latest = open[0];
+    const count = (k) => open.filter((r) => r.category === k).length;
     let h = `<div class="big-title">우리 팀 결과물</div>`;
     h += todayBriefingHtml();
     if (latest) {
@@ -276,22 +313,34 @@
       const n = count(c.key);
       return `<a class="cat-tile${n ? "" : " zero"}" href="#/c/${c.key}"><span class="ic" style="background:${c.bg}">${c.icon}</span><span class="nm">${esc(c.name)}</span><span class="ct">${n}개</span></a>`;
     }).join("")}</div>`;
-    h += `<div class="sec-h"><h3>최근 결과물</h3><a href="#/all">모두 보기</a></div>${listHtml(index.slice(0, 5))}`;
+    h += `<div class="sec-h"><h3>안 읽은 결과물 ${open.length}개</h3><a href="#/all">모두 보기</a></div>`;
+    h += open.length ? listHtml(open.slice(0, 5)) : `<p class="empty card">모두 다 봤어요. 새 결과물이 올라오면 여기에 보여요.</p>`;
+    h += `<a class="archive-link" href="#/archive">🗂 보관함 <b>${nDone}</b>개 <span class="ch">›</span></a>`;
     $("view").innerHTML = h;
   }
 
   // ---------- 전체 (태그·분야 칩) ----------
   function viewAll() {
     setBar("전체", false, false);
+    const open = index.filter((r) => !isDone(r));
     const tags = new Map();
-    index.forEach((r) => (r.tags || []).forEach((t) => tags.set(t, (tags.get(t) || 0) + 1)));
+    open.forEach((r) => (r.tags || []).forEach((t) => tags.set(t, (tags.get(t) || 0) + 1)));
     let filter = ls.get("rn.filter") || "";
     if (filter && !CAT[filter.slice(2)] && !tags.has(filter.slice(2))) filter = "";
-    const chips = [`<button class="chip${filter ? "" : " on"}" data-filter="">전체 ${index.length}</button>`]
-      .concat(CATS.filter((c) => index.some((r) => r.category === c.key)).map((c) => `<button class="chip${filter === "c:" + c.key ? " on" : ""}" data-filter="c:${c.key}">${c.icon} ${esc(c.name)}</button>`))
+    const chips = [`<button class="chip${filter ? "" : " on"}" data-filter="">전체 ${open.length}</button>`]
+      .concat(CATS.filter((c) => open.some((r) => r.category === c.key)).map((c) => `<button class="chip${filter === "c:" + c.key ? " on" : ""}" data-filter="c:${c.key}">${c.icon} ${esc(c.name)}</button>`))
       .concat([...tags.keys()].sort((a, b) => tags.get(b) - tags.get(a)).map((t) => `<button class="chip${filter === "t:" + t ? " on" : ""}" data-filter="t:${esc(t)}">#${esc(t)}</button>`));
-    const items = index.filter((r) => !filter || (filter.startsWith("c:") ? r.category === filter.slice(2) : (r.tags || []).includes(filter.slice(2))));
-    $("view").innerHTML = `<div class="big-title">모든 결과물</div><div class="chips" id="filterChips">${chips.join("")}</div>${listHtml(items)}`;
+    const items = open.filter((r) => !filter || (filter.startsWith("c:") ? r.category === filter.slice(2) : (r.tags || []).includes(filter.slice(2))));
+    $("view").innerHTML = `<div class="big-title">안 읽은 결과물</div><div class="chips" id="filterChips">${chips.join("")}</div>${items.length ? listHtml(items) : `<p class="empty card">모두 다 봤어요.</p>`}
+      <a class="archive-link" href="#/archive">🗂 보관함 <b>${index.length - open.length}</b>개 <span class="ch">›</span></a>`;
+  }
+
+  // ---------- 보관함 (다 본 결과물) ----------
+  function viewArchive() {
+    setBar("보관함", true, false);
+    const items = index.filter((r) => isDone(r));
+    $("view").innerHTML = `<div class="big-title">🗂 보관함</div><p class="muted small" style="margin:0 4px">다 본 결과물 ${items.length}개 · 이 폰에만 저장돼요. 열어서 "다시 꺼내기"를 누르면 목록으로 돌아가요.</p>
+      ${items.length ? listHtml(items) : `<p class="empty card">아직 보관한 결과물이 없어요. 결과물 맨 아래 "다 봤어요"를 누르면 여기로 와요.</p>`}`;
   }
 
   // ---------- 팀 ----------
@@ -314,10 +363,12 @@
   function viewCategory(key) {
     const c = CAT[key] || CAT.briefing;
     setBar(c.name, true, false);
-    const items = index.filter((r) => r.category === c.key);
-    const hint = { blog: "블로그 글을 만들면 여기에 쌓여요.", proposal: "제안서·기획서를 만들면 여기에 쌓여요." }[c.key] || "결과물을 만들면 여기에 쌓여요.";
-    $("view").innerHTML = `<div class="big-title">${c.icon} ${esc(c.name)}</div><p class="muted small" style="margin:0 4px">${items.length}개 · PC 채팅에서 "앱으로 올려 줘"라고 하면 추가돼요</p>
-      ${items.length ? listHtml(items) : `<p class="empty card">${hint}</p>`}`;
+    const all = index.filter((r) => r.category === c.key);
+    const items = all.filter((r) => !isDone(r));
+    const nDone = all.length - items.length;
+    const hint = nDone ? "이 분야는 모두 다 봤어요." : ({ blog: "블로그 글을 만들면 여기에 쌓여요.", proposal: "제안서·기획서를 만들면 여기에 쌓여요." }[c.key] || "결과물을 만들면 여기에 쌓여요.");
+    $("view").innerHTML = `<div class="big-title">${c.icon} ${esc(c.name)}</div><p class="muted small" style="margin:0 4px">안 읽은 ${items.length}개${nDone ? ` · 보관함 ${nDone}개` : ""} · PC 채팅에서 "앱으로 올려 줘"라고 하면 추가돼요</p>
+      ${items.length ? listHtml(items) : `<p class="empty card">${hint}</p>`}${nDone ? `<a class="archive-link" href="#/archive">🗂 보관함 보기 <span class="ch">›</span></a>` : ""}`;
   }
 
   // ---------- 결과물 화면 ----------
@@ -366,6 +417,10 @@
       h += docHtml(r);
     }
     if (r.footer && kind !== "briefing") h += `<p class="footer-note">${fmt(r.footer)}</p>`;
+    currentMeta = meta;
+    h += isDone(meta)
+      ? `<div class="done-box"><p class="muted small">보관함에 있는 결과물이에요.</p><button type="button" class="done-btn undo" data-done="0">↩ 목록으로 다시 꺼내기</button></div>`
+      : `<div class="done-box"><button type="button" class="done-btn" data-done="1">✓ 다 봤어요 · 보관함으로</button><p class="muted small">목록에서 빠지고 보관함으로 가요. 언제든 다시 꺼낼 수 있어요.</p></div>`;
     $("view").innerHTML = h;
     // 그림은 HTML에 끼워 넣지 않고 검사한 뒤 img.src에 직접 넣는다
     $("view").querySelectorAll("img[data-img]").forEach((img) => {
@@ -572,6 +627,14 @@
     }
     const go = e.target.closest("[data-goto]");
     if (go) { $(go.dataset.goto)?.scrollIntoView({ behavior: smooth(), block: "start" }); return; }
+    const done = e.target.closest("[data-done]");
+    if (done && currentMeta) {
+      const on = done.dataset.done === "1";
+      if (!setDone(currentMeta, on)) { toast("저장하지 못했어요. 이 브라우저의 저장 공간이 막혀 있어요"); return; }
+      if (on) { toast("보관함으로 옮겼어요"); location.hash = "#/"; }
+      else { toast("목록으로 다시 꺼냈어요"); route(); }
+      return;
+    }
     const chip = e.target.closest("[data-filter]");
     if (chip) { ls.set("rn.filter", chip.dataset.filter); viewAll(); return; }
     const vb = e.target.closest(".view-toggle button");
