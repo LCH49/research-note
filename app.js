@@ -235,6 +235,7 @@
   function setTab(name) { document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.dataset.route === name)); }
   async function route() {
     if (!contentKey) return;
+    rdFinishReport();
     const my = ++routeSeq;
     let h = "";
     try { h = decodeURIComponent(location.hash.replace(/^#\/?/, "")); } catch { h = ""; } // 깨진 주소는 홈으로
@@ -294,29 +295,187 @@
   }
 
   // ---------- 홈 ----------
-  function viewHome() {
-    setBar("리서치 노트", false, false);
-    const open = index.filter((r) => !isDone(r));
-    const nDone = index.length - open.length;
-    const latest = open[0];
-    const count = (k) => open.filter((r) => r.category === k).length;
-    let h = `<div class="big-title">우리 팀 결과물</div>`;
-    h += todayBriefingHtml();
-    if (latest) {
-      const c = catOf(latest);
-      h += `<a class="hero-card" href="#/r/${encodeURIComponent(latest.id)}"><div class="k">${c.icon} 최신 · ${esc(c.name)}</div><div class="t">${esc(latest.title)}</div>
-        <div class="m">${esc(dotDate(latest.date))} · ${esc(latest.topic || "")}</div><span class="go">열어 보기 ›</span></a>`;
+  async function fillHomeStats(strip) {
+    const meta = index.find((r) => r.kind === "briefing");
+    if (!meta) return;
+
+    const date = meta.date;
+    if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
+    const parsedDate = new Date(`${date}T00:00:00Z`);
+    if (!Number.isFinite(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== date) return;
+
+    try {
+      let report = cache.get(meta.id);
+      if (!report) {
+        report = await fetchSealed(`data/${meta.file}`);
+        cache.set(meta.id, report);
+      }
+      if (!strip.isConnected || !/^#\/?$|^$/.test(location.hash) || $("main").hidden) return;
+      if (!Array.isArray(report?.stats)) return;
+
+      const items = report.stats.slice(0, 4).filter((stat) => (
+        typeof stat?.label === "string" && stat.label.trim() &&
+        ((typeof stat.value === "string" && stat.value.trim()) || Number.isFinite(stat.value))
+      ));
+      if (!items.length) return;
+
+      const statsHtml = items.map((stat) => {
+        const sub = typeof stat.sub === "string" && stat.sub.trim() ? `<span class="home-stat-sub">${esc(plain(stat.sub))}</span>` : "";
+        return `<span class="home-stat-item"><span>${esc(stat.label)}</span> <b>${esc(stat.value)}</b>${sub}</span>`;
+      }).join("");
+      const dateLabel = `${date.slice(5, 7)}.${date.slice(8, 10)}`;
+      strip.innerHTML = `${statsHtml}<span class="home-stat-source">${esc(dateLabel)} 브리핑 기준</span>`;
+      strip.hidden = false;
+    } catch {
+      strip.hidden = true;
     }
-    // 우리 팀 줄: 아이콘 3개 + 모델 (누르면 팀 탭)
-    h += `<a class="team-strip" href="#/team">${Object.keys(TEAM).map((k) => `<span class="ts-m">${avatar(k, "sm")}<span class="ts-t"><b>${TEAM[k].name}</b><span>${esc(TEAM[k].short)}</span></span></span>`).join("")}</a>`;
-    h += `<div class="sec-h"><h3>분야</h3></div><div class="cat-grid">${CATS.map((c) => {
-      const n = count(c.key);
-      return `<a class="cat-tile${n ? "" : " zero"}" href="#/c/${c.key}"><span class="ic" style="background:${c.bg}">${c.icon}</span><span class="nm">${esc(c.name)}</span><span class="ct">${n}개</span></a>`;
-    }).join("")}</div>`;
-    h += `<div class="sec-h"><h3>안 읽은 결과물 ${open.length}개</h3><a href="#/all">모두 보기</a></div>`;
-    h += open.length ? listHtml(open.slice(0, 5)) : `<p class="empty card">모두 다 봤어요. 새 결과물이 올라오면 여기에 보여요.</p>`;
-    h += `<a class="archive-link" href="#/archive">🗂 보관함 <b>${nDone}</b>개 <span class="ch">›</span></a>`;
-    $("view").innerHTML = h;
+  }
+
+  function viewHome(requestedTab) {
+    setBar("리서치 노트", false, false);
+    const view = $("view");
+    const switchingTab = requestedTab !== undefined;
+    const previousStats = switchingTab ? $("homeStats") : null;
+    const statsScrollLeft = previousStats?.scrollLeft || 0;
+    const previousTabs = switchingTab ? view.querySelector(".home-tabs") : null;
+    const tabScrollLeft = previousTabs?.scrollLeft || 0;
+
+    const now = new Date();
+    const yesterday = new Date(now);
+    yesterday.setDate(yesterday.getDate() - 1);
+    const dayKey = (date) => [
+      date.getFullYear(),
+      String(date.getMonth() + 1).padStart(2, "0"),
+      String(date.getDate()).padStart(2, "0"),
+    ].join("-");
+    const todayKey = dayKey(now);
+    const yesterdayKey = dayKey(yesterday);
+    const weekdays = ["일", "월", "화", "수", "목", "금", "토"];
+    const todayLabel = `${now.getMonth() + 1}월 ${now.getDate()}일 ${weekdays[now.getDay()]}요일`;
+    const open = index.filter((r) => !isDone(r));
+    const archiveCount = index.length - open.length;
+    const todayCount = index.filter((r) => r.date === todayKey).length;
+    const categoryCounts = new Map();
+    for (const r of open) {
+      categoryCounts.set(r.category, (categoryCounts.get(r.category) || 0) + 1);
+    }
+
+    const availableCats = CATS.filter((c) => categoryCounts.has(c.key));
+    const savedTab = switchingTab ? requestedTab : ls.get("rn.homeTab");
+    const selectedTab = availableCats.some((c) => c.key === savedTab) ? savedTab : "";
+    const filteredOpen = selectedTab ? open.filter((r) => r.category === selectedTab) : open;
+
+    const unreadGroups = new Map();
+    for (const r of filteredOpen.slice(0, 8)) {
+      const validDate = /^\d{4}-\d{2}-\d{2}$/.test(r.date) && dayKey(new Date(`${r.date}T12:00:00`)) === r.date;
+      const key = validDate ? r.date : "";
+      if (!unreadGroups.has(key)) unreadGroups.set(key, []);
+      unreadGroups.get(key).push(r);
+    }
+    const groupLabel = (key) => {
+      if (key === todayKey) return "오늘";
+      if (key === yesterdayKey) return "어제";
+      if (!key) return "날짜 미상";
+      const date = new Date(`${key}T12:00:00`);
+      return `${date.getMonth() + 1}.${date.getDate()} (${weekdays[date.getDay()]})`;
+    };
+    const categoryIcon = (c) => (
+      `<span class="home-icon" style="background-color:${esc(c.bg)}" aria-hidden="true">${esc(c.icon)}</span>`
+    );
+    const tabHtml = (key, label, icon = "") => `
+      <button type="button" class="home-tab" data-home-tab="${esc(key)}" aria-pressed="${esc(key === selectedTab)}">
+        ${icon}<span>${esc(label)}</span>
+      </button>`;
+    const tabs = tabHtml("", "전체") + availableCats.map((c) => tabHtml(c.key, c.name, categoryIcon(c))).join("");
+
+    let continueCard = "";
+    for (const r of open) {
+      const ratio = rdLoadPosition(r.id); // 읽기 화면과 같은 검사(5~95%만)
+      if (ratio === null) continue;
+      const percent = Math.round(ratio * 100);
+      continueCard = `<a class="home-continue" href="#/r/${esc(encodeURIComponent(r.id))}">
+        <span class="home-continue-label">이어 읽기 · ${esc(percent)}% 읽음</span>
+        <strong class="home-continue-title">${esc(r.title)}</strong>
+        <span class="home-continue-track" aria-hidden="true">
+          <span class="home-continue-fill" style="width:${esc(percent)}%"></span>
+        </span>
+      </a>`;
+      break;
+    }
+
+    const recentCards = filteredOpen.slice(0, 5).map((r) => {
+      const c = catOf(r);
+      return `<a class="home-recent-card" href="#/r/${esc(encodeURIComponent(r.id))}">
+        <span class="home-recent-category">${categoryIcon(c)}<span>${esc(c.name)}</span></span>
+        <strong class="home-recent-title">${esc(r.title)}</strong>
+        <span class="home-recent-date">${esc(dotDate(typeof r.date === "string" ? r.date : "") || "날짜 미상")}</span>
+      </a>`;
+    }).join("");
+    const categoryRows = CATS.map((c) => {
+      const count = categoryCounts.get(c.key) || 0;
+      return `<a class="home-category-row${count === 0 ? " home-category-empty" : ""}" href="#/c/${esc(encodeURIComponent(c.key))}">
+        ${categoryIcon(c)}
+        <span class="home-category-name">${esc(c.name)}</span>
+        <strong class="home-category-count">${esc(count)}개</strong>
+        <span class="home-chevron" aria-hidden="true">›</span>
+      </a>`;
+    }).join("");
+    const unreadLists = Array.from(unreadGroups, ([key, items]) => `
+      <div class="home-day-group">
+        <h3 class="home-day-title">${esc(groupLabel(key))}</h3>
+        ${listHtml(items)}
+      </div>
+    `).join("");
+    const teamMembers = Object.entries(TEAM).map(([key, member]) => `
+      <span class="ts-m">${avatar(key, "sm")}<span class="ts-t">
+        <b>${esc(member.name)}</b><span>${esc(member.short)}</span>
+      </span></span>
+    `).join("");
+
+    view.innerHTML = `<div class="home-view">
+      <div id="homeStats" class="home-stats" role="region" aria-label="브리핑 지표" tabindex="0" hidden></div>
+      <section class="home-summary">
+        <p class="home-summary-date">${esc(todayLabel)}</p>
+        <h1 class="home-summary-title">안 읽은 결과물 <strong>${esc(open.length)}</strong>개</h1>
+        <p class="home-summary-detail">보관함 ${esc(archiveCount)}개 · 오늘 올라온 ${esc(todayCount)}개</p>
+      </section>
+      <div class="home-tabs" role="group" aria-label="분야 선택">${tabs}</div>
+      <div class="home-briefing">${todayBriefingHtml()}</div>
+      ${continueCard}
+      ${recentCards ? `<section class="home-section">
+        <h2 class="home-section-title">새로 올라온 것</h2>
+        <div class="home-recent-track">${recentCards}</div>
+      </section>` : ""}
+      ${selectedTab ? "" : `<section class="home-section">
+        <h2 class="home-section-title">분야</h2>
+        <div class="home-category-list">${categoryRows}</div>
+      </section>`}
+      <section class="home-section home-unread">
+        <div class="home-section-header">
+          <h2 class="home-section-title">안 읽은 결과물</h2>
+          <a href="#/all">모두 보기</a>
+        </div>
+        ${unreadLists || `<p class="empty card">모두 다 봤어요. 새 결과물이 올라오면 여기에 보여요.</p>`}
+      </section>
+      <a class="archive-link home-archive" href="#/archive">
+        <span aria-hidden="true">🗂</span><span>보관함 <b>${esc(archiveCount)}</b>개</span>
+        <span class="ch" aria-hidden="true">›</span>
+      </a>
+      <a class="team-strip home-team" href="#/team">${teamMembers}</a>
+    </div>`;
+
+    const stats = $("homeStats");
+    if (previousStats) {
+      stats.replaceWith(previousStats);
+      previousStats.scrollLeft = statsScrollLeft;
+    } else {
+      void fillHomeStats(stats);
+    }
+    if (switchingTab) {
+      const tabTrack = view.querySelector(".home-tabs");
+      tabTrack.scrollLeft = tabScrollLeft;
+      tabTrack.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
+    }
   }
 
   // ---------- 전체 (태그·분야 칩) ----------
@@ -336,27 +495,104 @@
   }
 
   // ---------- 보관함 (다 본 결과물) ----------
+  function updateArchiveResults() {
+    const activeTab = $("ar-tabs").querySelector('[aria-pressed="true"]').dataset.arTab;
+    const query = plain($("ar-search").value).normalize("NFC").toLowerCase();
+    const items = index.filter((r) => {
+      if (!isDone(r) || (activeTab !== "all" && r.category !== activeTab)) return false;
+      if (!query) return true;
+      const tags = Array.isArray(r.tags) ? r.tags : [];
+      return [r.title, r.topic || catOf(r).name, ...tags].some((field) => {
+        return plain(field).normalize("NFC").toLowerCase().includes(query);
+      });
+    });
+
+    const results = $("ar-results");
+    if (!items.length) {
+      results.innerHTML = index.some(isDone)
+        ? '<p class="empty card">찾는 결과물이 없어요</p>'
+        : '<p class="empty card">아직 보관한 결과물이 없어요. 결과물 맨 아래 "다 봤어요"를 누르면 여기로 와요.</p>';
+      return;
+    }
+
+    const weekStart = new Date();
+    weekStart.setHours(0, 0, 0, 0);
+    weekStart.setDate(weekStart.getDate() - (weekStart.getDay() + 6) % 7);
+    const lastWeekStart = new Date(weekStart);
+    lastWeekStart.setDate(lastWeekStart.getDate() - 7);
+    const nextWeekStart = new Date(weekStart);
+    nextWeekStart.setDate(nextWeekStart.getDate() + 7);
+
+    const groups = new Map();
+    for (const r of items) {
+      const label = archiveDateLabel(r.date, lastWeekStart, weekStart, nextWeekStart);
+      if (!groups.has(label)) groups.set(label, []);
+      groups.get(label).push(r);
+    }
+
+    results.innerHTML = [...groups].map(([label, rows]) => `
+      <section>
+        <h2 class="ar-group-title">${esc(label)}</h2>
+        ${listHtml(rows)}
+      </section>`).join("");
+  }
+
+  function archiveDateLabel(value, lastWeekStart, weekStart, nextWeekStart) {
+    const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+    if (!parts) return "날짜 미상";
+
+    const [, year, month, day] = parts.map(Number);
+    const date = new Date(`${value}T12:00:00`);
+    if (date.getFullYear() !== year || date.getMonth() + 1 !== month || date.getDate() !== day) {
+      return "날짜 미상";
+    }
+
+    if (date >= weekStart && date < nextWeekStart) return "이번 주";
+    if (date >= lastWeekStart && date < weekStart) return "지난주";
+    return `${year}년 ${month}월`;
+  }
+
   function viewArchive() {
     setBar("보관함", true, false);
-    const items = index.filter((r) => isDone(r));
-    // 서버 삭제 요청문(코덱스 코드 12/2): 한 줄에 항목 하나, 줄바꿈은 공백으로
+
+    const items = index.filter(isDone);
+    const categories = CATS.filter((c) => items.some((r) => r.category === c.key));
+    const tabs = [{ key: "all", name: "전체" }, ...categories];
+    const savedTab = ls.get("rn.arTab");
+    const activeTab = tabs.some((tab) => tab.key === savedTab) ? savedTab : "all";
+
+    const chips = tabs.map(({ key, name }) => {
+      const pressed = key === activeTab;
+      return `<button type="button" class="chip${pressed ? " on" : ""}" data-ar-tab="${esc(key)}" aria-pressed="${esc(pressed)}">${esc(name)}</button>`;
+    }).join("");
+
+    // 삭제 요청문은 검색과 분야 선택을 적용하기 전의 전체 보관함을 사용한다.
     const lines = items.map((r) => {
       const id = String(r.id ?? "").replace(/[\r\n]+/g, " ");
       const title = String(r.title ?? "").replace(/[\r\n]+/g, " ");
       return `- ${esc(id)} | ${esc(title)}`;
     });
-    $("view").innerHTML = `<div class="big-title">🗂 보관함</div><p class="muted small" style="margin:0 4px">다 본 결과물 ${items.length}개 · 이 폰에만 저장돼요. 열어서 "다시 꺼내기"를 누르면 목록으로 돌아가요.</p>
-      ${items.length ? `${listHtml(items)}
+
+    $("view").innerHTML = `
+      <label class="sr" for="ar-search">보관함 검색</label>
+      <input type="search" id="ar-search" class="ar-search" placeholder="제목·주제·태그 검색" autocomplete="off">
+      <div id="ar-tabs" class="chips ar-tabs" role="group" aria-label="보관함 분야">${chips}</div>
+      <p class="muted small ar-note">다 본 결과물 ${esc(items.length)}개 · 이 폰에만 저장돼요. 열어서 “다시 꺼내기”를 누르면 목록으로 돌아가요.</p>
+      <div id="ar-results" class="ar-results"></div>
+      ${items.length ? `
         <div class="purge-box">
           <button type="button" class="purge-btn">보관함 전부 지우기 요청</button>
-          <p class="purge-help">① 복사 → ② Claude 앱에서 이 대화 열기 → ③ 붙여넣고 보내기<br>
+          <p class="purge-help">① 복사 → ② PC의 Claude 앱, 늘 쓰던 그 대화로 돌아가기 → ③ 붙여넣고 보내기<br>
             PC가 켜져 있어야 처리돼요. 지운 뒤에도 PC 보관 폴더에서 되살릴 수 있어요.</p>
-          <a class="archive-link purge-link" href="https://claude.ai/code" target="_blank" rel="noopener">Claude 열기</a>
+          <p class="purge-help ar-purge-note">새 대화가 아니라 원래 대화에 붙여넣어야 처리돼요</p>
           <div class="purge-fallback" hidden>
-            <p id="purge-copy-help" class="purge-help">자동으로 복사하지 못했어요. 선택된 글을 복사하고 Claude 앱 이 대화에 붙여넣어 보내 주세요.</p>
+            <p id="purge-copy-help" class="purge-help">자동으로 복사하지 못했어요. 선택된 글을 복사해 PC의 Claude 앱에서 늘 쓰던 그 대화에 붙여넣고 보내 주세요.</p>
             <textarea class="purge-text" rows="5" readonly aria-label="보관함 삭제 요청문" aria-describedby="purge-copy-help">보관함 삭제:\n${lines.join("\n")}</textarea>
           </div>
-        </div>` : `<p class="empty card">아직 보관한 결과물이 없어요. 결과물 맨 아래 "다 봤어요"를 누르면 여기로 와요.</p>`}`;
+        </div>` : ""}`;
+
+    $("ar-search").addEventListener("input", updateArchiveResults);
+    updateArchiveResults();
   }
 
   // ---------- 팀 ----------
@@ -387,17 +623,167 @@
       ${items.length ? listHtml(items) : `<p class="empty card">${hint}</p>`}${nDone ? `<a class="archive-link" href="#/archive">🗂 보관함 보기 <span class="ch">›</span></a>` : ""}`;
   }
 
+  // ---------- 읽기 화면 도우미 (v12 코덱스 코드) ----------
+  const rdSizes = new Map([
+    ["s", "작게"],
+    ["m", "보통"],
+    ["l", "크게"],
+  ]);
+  let rdReading = null;
+  let rdPendingPosition = null;
+  let rdPositionTimer = 0;
+  let rdUndo = null;
+  let rdUndoTimer = 0;
+
+  function rdLoadPosition(id) {
+    const saved = ls.get(`rn.read.${id}`);
+    if (!/^(?:0(?:\.\d{1,3})?|1(?:\.0{1,3})?)$/.test(saved ?? "")) return null;
+    const ratio = Number(saved);
+    return ratio >= 0.05 && ratio <= 0.95 ? ratio : null;
+  }
+
+  function rdScrollRange() {
+    const scroller = document.scrollingElement || document.documentElement;
+    return Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+  }
+
+  function rdFlushPosition() {
+    clearTimeout(rdPositionTimer);
+    rdPositionTimer = 0;
+    const pending = rdPendingPosition;
+    rdPendingPosition = null;
+    if (pending) ls.set(`rn.read.${pending.id}`, pending.ratio);
+  }
+
+  function rdOnScroll() {
+    if (!rdReading || location.hash !== rdReading.hash) return;
+    // 첫 탭(핵심 브리핑·대본)에서 읽은 위치만 저장한다(다른 탭은 높이가 달라 위치가 어긋남)
+    const segOn = document.querySelector("#view .seg button.on");
+    if (segOn && segOn !== document.querySelector("#view .seg button")) return;
+    const max = rdScrollRange();
+    if (max <= 0) return;
+    const ratio = Math.max(0, Math.min(1, window.scrollY / max));
+    rdPendingPosition = { id: rdReading.id, ratio: ratio.toFixed(3) };
+    if (!rdPositionTimer) rdPositionTimer = setTimeout(rdFlushPosition, 500);
+  }
+
+  function rdFinishReport() {
+    rdFlushPosition();
+    rdReading = null;
+    currentMeta = null;
+    currentReport = null;
+    $("view").removeAttribute("data-fs");
+  }
+
+  addEventListener("scroll", rdOnScroll, { passive: true });
+  addEventListener("pagehide", rdFlushPosition);
+
+  function rdControlsHtml(size, position) {
+    const buttons = Array.from(rdSizes, ([key, label]) => `
+      <button type="button" data-rd-fs="${esc(key)}" aria-label="${esc("글자 " + label)}" aria-pressed="${key === size}">가</button>
+    `).join("");
+    return `<div class="rd-controls">
+      <div class="rd-sizes" role="group" aria-label="글자 크기">${buttons}</div>
+      ${position === null ? "" : `<button type="button" class="rd-resume" data-rd-resume>읽던 곳으로 이동</button>`}
+    </div>`;
+  }
+
+  function rdAppendTerms(view, report) {
+    const terms = new Map();
+    for (const term of view.querySelectorAll(".term")) {
+      const name = term.textContent;
+      if (name && !terms.has(name)) terms.set(name, [term.dataset.m, term.dataset.a]);
+    }
+
+    // 제목과 요약 결론은 아코디언 버튼 안에 있어 용어 버튼으로 표시하지 않는다.
+    const pattern = new RegExp(TERM_RE.source, TERM_RE.flags);
+    for (const section of report.kind === "briefing" ? report.sections || [] : []) {
+      for (const text of [section.title, section.conclusion]) {
+        for (const match of String(text ?? "").matchAll(pattern)) {
+          const name = plain(match[1]);
+          if (name && !terms.has(name)) terms.set(name, [plain(match[2]), plain(match[3])]);
+        }
+      }
+    }
+    if (!terms.size) return;
+
+    const buttons = Array.from(terms, ([name, [meaning, analogy]]) => `
+      <button type="button" class="term rd-term" data-m="${esc(meaning)}" data-a="${esc(analogy)}">${esc(name)}</button>
+    `).join("");
+    view.insertAdjacentHTML("beforeend", `<section class="card rd-glossary">
+      <h2>이 글의 용어 ${esc(terms.size)}개</h2>
+      <div class="rd-terms">${buttons}</div>
+    </section>`);
+  }
+
+  function rdArticlesHtml(articles) {
+    const fields = new Map();
+    const rows = articles.map((article, i) => {
+      const field = article.field || "기타";
+      if (!fields.has(field)) fields.set(field, String(fields.size));
+      const url = safeUrl(article.link);
+      const title = url
+        ? `<a class="rd-article-title" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(article.title)}</a>`
+        : `<b class="rd-article-title">${esc(article.title)}</b>`;
+      const meta = [article.source, article.time].filter(Boolean).join(" · ");
+      const badge = Object.prototype.hasOwnProperty.call(BADGE, article.badge) ? fmt(`[[${article.badge}]]`) : "";
+      return `<li class="art rd-article" data-rd-field="${esc(fields.get(field))}">
+        <span class="rd-article-number" aria-hidden="true">${esc(i + 1)}</span>
+        <div class="rd-article-text">
+          ${title}
+          <span class="meta">${esc(meta)}${badge ? ` ${badge}` : ""}</span>
+          ${article.point ? `<details class="rd-article-point"><summary>기사 요점</summary><div>${fmt(article.point)}</div></details>` : ""}
+        </div>
+      </li>`;
+    }).join("");
+
+    const chips = [`<button type="button" class="chip on" data-rd-field-chip="" aria-pressed="true">전체</button>`];
+    for (const [field, key] of fields) {
+      chips.push(`<button type="button" class="chip" data-rd-field-chip="${esc(key)}" aria-pressed="false">${esc(field)}</button>`);
+    }
+    return `<section class="rd-articles">
+      <div class="sec-h"><h3>기사 목록</h3><span class="muted small" data-rd-article-count aria-live="polite">${esc(articles.length)}개</span></div>
+      <div class="rd-article-chips" role="group" aria-label="기사 분야">${chips.join("")}</div>
+      <ol class="rd-article-list">${rows}</ol>
+    </section>`;
+  }
+
+  function rdClearUndo() {
+    clearTimeout(rdUndoTimer);
+    rdUndoTimer = 0;
+    rdUndo = null;
+    $("rdArchiveToast")?.remove();
+  }
+
+  function rdShowUndo(meta) {
+    rdClearUndo();
+    rdUndo = { meta, expires: Date.now() + 4000 };
+    document.body.insertAdjacentHTML("beforeend", `<div class="rd-archive-toast" id="rdArchiveToast">
+      <span role="status">보관함으로 옮겼어요</span>
+      <button type="button" data-rd-undo>되돌리기</button>
+    </div>`);
+    rdUndoTimer = setTimeout(rdClearUndo, 4000);
+  }
+
   // ---------- 결과물 화면 ----------
   async function viewReport(id, my) {
+    const view = $("view");
     const meta = index.find((r) => r.id === id);
-    if (!meta) { setBar("결과물", true, true); $("view").innerHTML = `<p class="empty card">이 결과물을 찾을 수 없어요.</p>`; return; }
+    if (!meta) {
+      setBar("결과물", true, true);
+      view.innerHTML = `<p class="empty card">이 결과물을 찾을 수 없어요.</p>`;
+      return;
+    }
+
     const c = catOf(meta);
     setBar(c.name, true, true);
+    view.replaceChildren();
     let r = cache.get(id);
     if (!r) {
       $("loading").hidden = false;
-      try { r = await fetchSealed(`data/${meta.file}`); }
-      catch (e) {
+      try {
+        r = await fetchSealed(`data/${meta.file}`);
+      } catch (e) {
         if (my !== routeSeq) return;
         showError(e.message === "key" ? "이 결과물은 지금 열쇠로 열 수 없어요. 새 승인 코드가 필요할 수 있어요." : "이 결과물을 불러오지 못했어요. 인터넷 연결을 확인해 주세요.");
         return;
@@ -405,27 +791,45 @@
       cache.set(id, r);
     }
     if (my !== routeSeq) return;
+
     $("loading").hidden = true;
     r = { category: meta.category, kind: meta.kind || "briefing", ...r };
-    currentReport = r;
+    const archived = isDone(meta);
+    const savedSize = ls.get("rn.fs");
+    const size = rdSizes.has(savedSize) ? savedSize : "m";
+    const position = archived ? null : rdLoadPosition(id);
     ls.set("rn.last", id);
-    let h = `<div class="r-head"><span class="pill-cat" style="background:${c.bg}">${c.icon} ${esc(c.name)}</span><h1>${esc(r.title)}</h1>
-      <div class="meta">${esc(dotDate(r.date))}${r.topic ? " · " + esc(r.topic) : ""}</div>${r.subtitle ? `<div class="meta">${esc(r.subtitle)}</div>` : ""}</div>`;
+
+    let h = `<div class="r-head">
+      <span class="pill-cat" style="background:${esc(c.bg)}">${esc(c.icon)} ${esc(c.name)}</span>
+      <h1>${esc(r.title)}</h1>
+      <div class="meta">${esc(dotDate(r.date))}${r.topic ? " · " + esc(r.topic) : ""}</div>
+      ${r.subtitle ? `<div class="meta">${esc(r.subtitle)}</div>` : ""}
+    </div>`;
+    h += rdControlsHtml(size, position);
     if (r.team?.length) {
       h += `<div class="card teamlog"><div class="tl-h">팀 작업 기록</div>${r.team.map((t) => {
-        const m = TEAM[t.who] || { name: t.who, color: "var(--muted)" };
-        return `<div class="tl"><span class="who">${TEAM[t.who] ? avatar(t.who, "xs") : `<span class="dot d-${esc(t.who)}"></span>`}${esc(m.name)}</span><span class="role">${esc(t.role)}</span>${t.detail ? `<span class="det">${esc(t.detail)}</span>` : ""}</div>`;
+        const known = Object.prototype.hasOwnProperty.call(TEAM, t.who);
+        const name = known ? TEAM[t.who].name : t.who;
+        const icon = known ? avatar(t.who, "xs") : `<span class="dot d-${esc(t.who)}"></span>`;
+        return `<div class="tl"><span class="who">${icon}${esc(name)}</span><span class="role">${esc(t.role)}</span>${t.detail ? `<span class="det">${esc(t.detail)}</span>` : ""}</div>`;
       }).join("")}</div>`;
     }
+
     const kind = r.kind;
     const segs = kind === "briefing" ? [["brief", "핵심 브리핑"], ["data", "표·차트"], ["check", "체크·제안"]]
       : kind === "video" ? [["script", "대본·큐시트"], ...(r.subtitles?.length ? [["subs", "자막"]] : []), ...(r.images?.length ? [["thumbs", "썸네일"]] : [])]
       : [];
-    if (segs.length > 1) h += `<div class="seg" role="tablist">${segs.map(([k, n], i) => `<button type="button" data-seg="${k}" class="${i ? "" : "on"}">${n}</button>`).join("")}</div>`;
-    if (kind === "briefing") h += panelBrief(r) + panelData(r) + panelCheck(r);
-    else if (kind === "video") {
+    if (segs.length > 1) {
+      h += `<div class="seg" role="tablist">${segs.map(([k, label], i) => `<button type="button" data-seg="${esc(k)}" class="${i ? "" : "on"}">${esc(label)}</button>`).join("")}</div>`;
+    }
+    if (kind === "briefing") {
+      h += panelBrief(r) + panelData(r) + panelCheck(r);
+    } else if (kind === "video") {
       h += `<div class="panel" data-panel="script">${docHtml(r)}</div>`;
-      if (r.subtitles?.length) h += `<div class="panel" data-panel="subs" hidden><div class="card cues">${r.subtitles.map((s) => `<div class="cue"><span class="tm">${esc(s.t)}</span><span>${esc(s.text)}</span></div>`).join("")}</div></div>`;
+      if (r.subtitles?.length) {
+        h += `<div class="panel" data-panel="subs" hidden><div class="card cues">${r.subtitles.map((s) => `<div class="cue"><span class="tm">${esc(s.t)}</span><span>${esc(s.text)}</span></div>`).join("")}</div></div>`;
+      }
       if (r.images?.length) h += `<div class="panel" data-panel="thumbs" hidden>${galleryHtml(r.images)}</div>`;
     } else if (kind === "gallery") {
       h += galleryHtml(r.images || []) + (r.blocks?.length ? docHtml(r) : "");
@@ -433,18 +837,23 @@
       h += docHtml(r);
     }
     if (r.footer && kind !== "briefing") h += `<p class="footer-note">${fmt(r.footer)}</p>`;
-    currentMeta = meta;
-    h += isDone(meta)
-      ? `<div class="done-box"><p class="muted small">보관함에 있는 결과물이에요.</p><button type="button" class="done-btn undo" data-done="0">↩ 목록으로 다시 꺼내기</button></div>`
-      : `<div class="done-box"><button type="button" class="done-btn" data-done="1">✓ 다 봤어요 · 보관함으로</button><p class="muted small">목록에서 빠지고 보관함으로 가요. 언제든 다시 꺼낼 수 있어요.</p></div>`;
-    $("view").innerHTML = h;
-    // 그림은 HTML에 끼워 넣지 않고 검사한 뒤 img.src에 직접 넣는다
-    $("view").querySelectorAll("img[data-img]").forEach((img) => {
+
+    view.dataset.fs = size;
+    view.innerHTML = h;
+    view.querySelectorAll("img[data-img]").forEach((img) => {
       const [kindKey, n] = img.dataset.img.split(":");
       const src = (kindKey === "chart" ? r.charts : r.images)?.[Number(n)]?.src || "";
       if (IMG_RE.test(src)) img.src = src;
       else img.replaceWith(Object.assign(document.createElement("p"), { className: "empty", textContent: "그림 형식이 올바르지 않아 표시하지 않았어요." }));
     });
+    rdAppendTerms(view, r);
+    view.insertAdjacentHTML("beforeend", archived
+      ? `<div class="done-box"><p class="muted small">보관함에 있는 결과물이에요.</p><button type="button" class="done-btn undo" data-done="0">↩ 목록으로 다시 꺼내기</button></div>`
+      : `<div class="done-box"><button type="button" class="done-btn" data-done="1">✓ 다 봤어요 · 보관함으로</button><p class="muted small">보관함에서 다시 꺼낼 수 있어요.</p></div>`);
+
+    currentReport = r;
+    currentMeta = meta;
+    rdReading = archived ? null : { id, hash: location.hash, position };
     updateCheckProgress();
     updateProgress();
   }
@@ -497,31 +906,26 @@
   // 모닝 브리핑 3면
   function panelBrief(r) {
     let h = `<div class="panel" data-panel="brief">`;
-    if (r.summary?.length) h += `<div class="card hero3"><div class="h">📌 오늘의 핵심 3줄</div><ol>${r.summary.map((s, n) => `<li><span class="n">${n + 1}</span><div><b>${fmt(s.head)}</b>${fmt(s.body)}</div></li>`).join("")}</ol></div>`;
+    if (r.summary?.length) {
+      h += `<div class="card hero3"><div class="h">📌 오늘의 핵심 3줄</div><ol>${r.summary.map((s, n) => `<li><span class="n">${esc(n + 1)}</span><div><b>${fmt(s.head)}</b>${fmt(s.body)}</div></li>`).join("")}</ol></div>`;
+    }
+
     const chips = [];
-    (r.sections || []).forEach((s, i) => (s.chips || []).forEach((c) => { if (!chips.some((x) => x.c === c)) chips.push({ c, i }); }));
-    if (chips.length) h += `<div class="jump">${chips.map((x) => `<button type="button" data-sec="${x.i}">${esc(x.c)}</button>`).join("")}</div>`;
+    (r.sections || []).forEach((s, i) => (s.chips || []).forEach((c) => {
+      if (!chips.some((x) => x.c === c)) chips.push({ c, i });
+    }));
+    if (chips.length) {
+      h += `<div class="jump">${chips.map((x) => `<button type="button" data-sec="${esc(x.i)}">${esc(x.c)}</button>`).join("")}</div>`;
+    }
     if (r.notice) h += `<p class="notice">${fmt(r.notice)}</p>`;
     (r.sections || []).forEach((s, i) => {
       const body = (s.paras || []).map((p) => `<p>${fmt(p)}</p>`).join("") + (s.opinion ? `<div class="opinion">${fmt(s.opinion)}</div>` : "");
-      // 헤더는 토글 버튼이라 안에 용어 버튼을 넣지 않는다(버튼 안 버튼 방지)
       h += accordion(`sec-${i}`, esc(plain(s.title)), esc(plain(s.conclusion) || firstSentence((s.paras || [])[0])), body);
     });
-    if (r.articles?.length) {
-      const groups = [];
-      r.articles.forEach((a) => { let g = groups.find((x) => x.f === (a.field || "기타")); if (!g) groups.push(g = { f: a.field || "기타", list: [] }); g.list.push(a); });
-      h += `<div class="sec-h"><h3>기사 목록</h3><span class="muted small">${r.articles.length}개</span></div>`;
-      groups.forEach((g, gi) => {
-        const body = g.list.map((a) => {
-          const url = safeUrl(a.link);
-          const title = url ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(a.title)}</a>` : `<b>${esc(a.title)}</b>`;
-          return `<div class="art">${title}<span class="meta">${esc([a.source, a.time].filter(Boolean).join(" · "))}${a.badge ? " " + fmt(`[[${a.badge}]]`) : ""}</span>${a.point ? `<span class="pt">${fmt(a.point)}</span>` : ""}</div>`;
-        }).join("");
-        h += accordion(`art-${gi}`, esc(g.f), esc(plain(g.list[0].title)), body, `<span class="count">${g.list.length}</span>`);
-      });
-    }
+    if (r.articles?.length) h += rdArticlesHtml(r.articles);
     return h + `</div>`;
   }
+
   function panelData(r) {
     let h = `<div class="panel" data-panel="data" hidden>`;
     if (r.stats?.length) h += `<div class="stats">${r.stats.slice(0, 4).map((s) => `<div class="stat"><div class="sl">${esc(s.label)}</div><div class="sv">${esc(s.value)}</div>${s.sub ? `<div class="ss">${fmt(s.sub)}</div>` : ""}</div>`).join("")}</div>`;
@@ -624,6 +1028,20 @@
   const smooth = () => (matchMedia("(prefers-reduced-motion:reduce)").matches ? "auto" : "smooth");
 
   document.addEventListener("click", async (e) => {
+    const archiveTab = e.target.closest("#ar-tabs button[data-ar-tab]");
+    if (archiveTab) {
+      const tabs = $("ar-tabs").querySelectorAll("button[data-ar-tab]");
+      if (archiveTab.getAttribute("aria-pressed") === "true") return;
+
+      ls.set("rn.arTab", archiveTab.dataset.arTab);
+      for (const tab of tabs) {
+        const pressed = tab === archiveTab;
+        tab.classList.toggle("on", pressed);
+        tab.setAttribute("aria-pressed", String(pressed));
+      }
+      updateArchiveResults();
+      return;
+    }
     const purge = e.target.closest(".purge-btn");
     if (purge) {
       const box = purge.closest(".purge-box");
@@ -641,7 +1059,7 @@
       }
       if (box.isConnected) {
         fallback.hidden = true;
-        toast("복사했어요. Claude 앱 이 대화에 붙여넣고 보내 주세요");
+        toast("복사했어요. PC의 Claude 앱에서 늘 쓰던 그 대화에 붙여넣고 보내 주세요.");
       }
       return;
     }
@@ -664,12 +1082,93 @@
     }
     const go = e.target.closest("[data-goto]");
     if (go) { $(go.dataset.goto)?.scrollIntoView({ behavior: smooth(), block: "start" }); return; }
-    const done = e.target.closest("[data-done]");
+    const sizeButton = e.target.closest("#view [data-rd-fs]");
+    if (sizeButton && currentMeta) {
+      const size = sizeButton.dataset.rdFs;
+      if (!rdSizes.has(size)) return;
+      $("view").dataset.fs = size;
+      sizeButton.closest(".rd-sizes").querySelectorAll("[data-rd-fs]").forEach((button) => {
+        button.setAttribute("aria-pressed", String(button === sizeButton));
+      });
+      if (!ls.set("rn.fs", size)) toast("글자 크기 설정을 저장하지 못했어요.");
+      updateProgress();
+      return;
+    }
+
+    const resume = e.target.closest("#view [data-rd-resume]");
+    if (resume && rdReading?.position != null && rdReading.hash === location.hash) {
+      // 위치는 첫 탭 기준으로 저장했으니 첫 탭으로 돌려놓고 이동한다
+      const firstSeg = document.querySelector("#view .seg button");
+      if (firstSeg && !firstSeg.classList.contains("on")) firstSeg.click();
+      window.scrollTo({ top: rdReading.position * rdScrollRange(), behavior: smooth() });
+      return;
+    }
+
+    const articleChip = e.target.closest("[data-rd-field-chip]");
+    if (articleChip) {
+      const section = articleChip.closest(".rd-articles");
+      const field = articleChip.dataset.rdFieldChip;
+      section.querySelectorAll("[data-rd-field-chip]").forEach((button) => {
+        button.classList.toggle("on", button === articleChip);
+        button.setAttribute("aria-pressed", String(button === articleChip));
+      });
+      let count = 0;
+      section.querySelectorAll("[data-rd-field]").forEach((row) => {
+        row.hidden = field !== "" && row.dataset.rdField !== field;
+        if (!row.hidden) count += 1;
+      });
+      section.querySelector("[data-rd-article-count]").textContent = `${count}개`;
+      updateProgress();
+      return;
+    }
+
+    const undo = e.target.closest("#rdArchiveToast [data-rd-undo]");
+    if (undo) {
+      if (!rdUndo || Date.now() >= rdUndo.expires) {
+        rdClearUndo();
+        return;
+      }
+      if (!setDone(rdUndo.meta, false)) {
+        toast("저장하지 못했어요. 이 브라우저의 저장 공간을 확인해 주세요.");
+        return;
+      }
+      rdClearUndo();
+      toast("목록으로 다시 꺼냈어요.");
+      // 다른 결과물을 읽는 중이면 화면을 다시 그리지 않는다(스크롤·탭 유지)
+      if (!location.hash.startsWith("#/r/")) route();
+      return;
+    }
+
+    const done = e.target.closest("#view [data-done]");
     if (done && currentMeta) {
+      const meta = currentMeta;
       const on = done.dataset.done === "1";
-      if (!setDone(currentMeta, on)) { toast("저장하지 못했어요. 이 브라우저의 저장 공간이 막혀 있어요"); return; }
-      if (on) { toast("보관함으로 옮겼어요"); location.hash = "#/"; }
-      else { toast("목록으로 다시 꺼냈어요"); route(); }
+      if (!setDone(meta, on)) {
+        toast("저장하지 못했어요. 이 브라우저의 저장 공간이 막혀 있어요.");
+        return;
+      }
+      if (on) {
+        clearTimeout(rdPositionTimer);
+        rdPositionTimer = 0;
+        rdPendingPosition = null;
+        rdReading = null;
+        ls.del(`rn.read.${meta.id}`);
+        rdShowUndo(meta);
+        location.hash = "#/";
+      } else {
+        if (rdUndo?.meta.id === meta.id) rdClearUndo();
+        toast("목록으로 다시 꺼냈어요.");
+        route();
+      }
+      return;
+    }
+    const homeTab = e.target.closest(".home-tabs button[data-home-tab]");
+    if (homeTab) {
+      if (homeTab.getAttribute("aria-pressed") === "true") return;
+      const key = homeTab.dataset.homeTab;
+      if (key !== "" && !CATS.some((c) => c.key === key && index.some((r) => r.category === key && !isDone(r)))) return;
+      ls.set("rn.homeTab", key);
+      viewHome(key);
       return;
     }
     const chip = e.target.closest("[data-filter]");
