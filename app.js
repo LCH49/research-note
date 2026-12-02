@@ -24,7 +24,7 @@
   // 직원 소개: 아이콘(우리만의 기호)·모델. 모델이 바뀌면 여기와 CLAUDE.md를 같이 고친다
   const TEAM = {
     claude: { name: "클로드", role: "지휘·선정·집필·개발", color: "var(--cld)", icon: "✳", model: "Claude Opus 5.5", short: "Opus 5.5", sub: "팩트체크 Haiku 5.5" },
-    gemini: { name: "제미나이", role: "수집·자료 조사·이미지 판독", color: "var(--gem)", icon: "✦", model: "gemini-3.5-flash-lite", short: "3.5 Flash Lite", sub: "긴 문서 gemini-3.1-pro" },
+    gemini: { name: "제미나이", role: "수집·자료 조사·이미지 판독", color: "var(--gem)", icon: "✦", model: "gemini-4-carbon-low", short: "Antigravity · Carbon", sub: "구독(AI Pro) · 긴 문서는 carbon-high" },
     codex: { name: "코덱스", role: "설계·분석·이미지 생성·검수", color: "var(--cdx)", icon: "◎", model: "gpt-6.2-sol", short: "GPT-6.2 sol", sub: "ChatGPT 구독" },
   };
   // 공식 로고(Simple Icons 13.21.0, CC0 배포)를 색 원 위에 얹은 SVG. 상표는 각 회사의 것이며 직원을 알아보는 표시로만 쓴다
