@@ -339,8 +339,24 @@
   function viewArchive() {
     setBar("보관함", true, false);
     const items = index.filter((r) => isDone(r));
+    // 서버 삭제 요청문(코덱스 코드 12/2): 한 줄에 항목 하나, 줄바꿈은 공백으로
+    const lines = items.map((r) => {
+      const id = String(r.id ?? "").replace(/[\r\n]+/g, " ");
+      const title = String(r.title ?? "").replace(/[\r\n]+/g, " ");
+      return `- ${esc(id)} | ${esc(title)}`;
+    });
     $("view").innerHTML = `<div class="big-title">🗂 보관함</div><p class="muted small" style="margin:0 4px">다 본 결과물 ${items.length}개 · 이 폰에만 저장돼요. 열어서 "다시 꺼내기"를 누르면 목록으로 돌아가요.</p>
-      ${items.length ? listHtml(items) : `<p class="empty card">아직 보관한 결과물이 없어요. 결과물 맨 아래 "다 봤어요"를 누르면 여기로 와요.</p>`}`;
+      ${items.length ? `${listHtml(items)}
+        <div class="purge-box">
+          <button type="button" class="purge-btn">보관함 전부 지우기 요청</button>
+          <p class="purge-help">① 복사 → ② Claude 앱에서 이 대화 열기 → ③ 붙여넣고 보내기<br>
+            PC가 켜져 있어야 처리돼요. 지운 뒤에도 PC 보관 폴더에서 되살릴 수 있어요.</p>
+          <a class="archive-link purge-link" href="https://claude.ai/code" target="_blank" rel="noopener">Claude 열기</a>
+          <div class="purge-fallback" hidden>
+            <p id="purge-copy-help" class="purge-help">자동으로 복사하지 못했어요. 선택된 글을 복사하고 Claude 앱 이 대화에 붙여넣어 보내 주세요.</p>
+            <textarea class="purge-text" rows="5" readonly aria-label="보관함 삭제 요청문" aria-describedby="purge-copy-help">보관함 삭제:\n${lines.join("\n")}</textarea>
+          </div>
+        </div>` : `<p class="empty card">아직 보관한 결과물이 없어요. 결과물 맨 아래 "다 봤어요"를 누르면 여기로 와요.</p>`}`;
   }
 
   // ---------- 팀 ----------
@@ -607,7 +623,28 @@
   }
   const smooth = () => (matchMedia("(prefers-reduced-motion:reduce)").matches ? "auto" : "smooth");
 
-  document.addEventListener("click", (e) => {
+  document.addEventListener("click", async (e) => {
+    const purge = e.target.closest(".purge-btn");
+    if (purge) {
+      const box = purge.closest(".purge-box");
+      const fallback = box.querySelector(".purge-fallback");
+      const requestText = fallback.querySelector(".purge-text");
+      try {
+        await navigator.clipboard.writeText(requestText.value);
+      } catch {
+        if (box.isConnected) {
+          fallback.hidden = false;
+          requestText.focus();
+          requestText.select();
+        }
+        return;
+      }
+      if (box.isConnected) {
+        fallback.hidden = true;
+        toast("복사했어요. Claude 앱 이 대화에 붙여넣고 보내 주세요");
+      }
+      return;
+    }
     const term = e.target.closest(".term");
     if (term) { e.preventDefault(); e.stopPropagation(); openSheet(term.textContent, term.dataset.m, term.dataset.a); return; }
     const acc = e.target.closest(".acc-h");

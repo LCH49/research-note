@@ -294,3 +294,11 @@ th:first-child{background:var(--card2)}
 .archive-link .ch{margin-left:auto;color:var(--dim)}
 .toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translate(-50%,20px);background:#191F28;color:#fff;padding:10px 16px;border-radius:12px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;z-index:60;max-width:calc(100% - 32px)}
 .toast.on{opacity:1;transform:translate(-50%,0)}
+
+/* 보관함 전부 지우기 요청 (v10, 코덱스 코드) */
+.purge-box { display: flex; flex-direction: column; gap: 8px; margin: 22px 0 8px; }
+.purge-btn { appearance: none; border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; background: var(--card); color: var(--blue); font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; }
+.purge-btn:active { transform: scale(.98); }
+.purge-help { margin: 0 4px; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+.purge-link { align-self: flex-start; margin: 0; }
+.purge-text { display: block; box-sizing: border-box; width: 100%; margin-top: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--fg); font: inherit; resize: vertical; }
